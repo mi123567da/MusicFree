@@ -15,7 +15,22 @@ export interface SearchIndexEntry {
 
 /** 取字符串字段并截断到上限，非字符串（插件 DTO 不可信）一律视为空 */
 function field(value: unknown): string {
-    return typeof value === 'string' ? value.slice(0, MAX_FIELD_LEN) : '';
+    if (typeof value !== 'string') {
+        return '';
+    }
+    // 截断点落在代理对中间时，舍去整个字符。
+    const last = value.codePointAt(MAX_FIELD_LEN - 1) ?? 0;
+    return value.slice(0, last > 0xffff ? MAX_FIELD_LEN - 1 : MAX_FIELD_LEN);
+}
+
+/** 只折叠全角字母、数字和分解的 ü，原文中的 ü 和 v 仍是不同字符。 */
+function normalizeText(text: string): string {
+    return text
+        .replace(/[０-９Ａ-Ｚａ-ｚ]/g, c =>
+            String.fromCharCode(c.charCodeAt(0) - 0xfee0),
+        )
+        .toLowerCase()
+        .replace(/u\u0308/g, 'ü');
 }
 
 // pinyin-pro 入口含大字典（模块求值时建查找表），懒加载到首次实际搜索才付出成本；未进搜索页不加载
@@ -27,8 +42,8 @@ function loadPinyin(): PinyinFn {
     return pinyinFn;
 }
 
-/** 汉字转全拼（无声调、ü→v、非汉字原样保留、无间距拼接） */
-function toFullPinyin(text: string): string {
+/** 汉字转全拼，v 只影响汉字读音，非汉字原样保留。 */
+function toFullPinyin(text: string, v: boolean): string {
     if (!text) {
         return '';
     }
@@ -36,7 +51,7 @@ function toFullPinyin(text: string): string {
         toneType: 'none',
         type: 'array',
         nonZh: 'consecutive',
-        v: true,
+        v,
     }).join('');
 }
 
@@ -59,11 +74,16 @@ function buildEntry(item: MusicItem): SearchIndexEntry {
     const fields = `${field(item.title)} ${field(item.artist)} ${field(
         item.album,
     )}`;
-    const searchTexts = [
-        fields.toLowerCase(),
-        toFullPinyin(fields).toLowerCase(),
-        toPinyinInitials(fields).toLowerCase(),
-    ];
+    const text = normalizeText(fields);
+    const full = toFullPinyin(text, false);
+    const searchTexts = [text, full, toPinyinInitials(text)];
+    // 让拼音库区分汉字和原文，避免把 München 也索引成 Mvnchen。
+    if (full.includes('ü')) {
+        const withV = toFullPinyin(text, true);
+        if (withV !== full) {
+            searchTexts.push(withV);
+        }
+    }
     return { item, searchTexts };
 }
 
@@ -82,7 +102,7 @@ export function filterMusicList(
     index: readonly SearchIndexEntry[],
     query: string,
 ): MusicItem[] {
-    const normalized = query.trim().toLowerCase();
+    const normalized = normalizeText(query.trim());
     if (!normalized) {
         return index.map(entry => entry.item);
     }
