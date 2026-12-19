@@ -4,7 +4,7 @@
 
 # MusicFree
 
-**中文** | [English](./readme-en.md)
+**中文** | [English](./readme-en.md) | [歌单内拼音搜索](./README.zh-CN.md)
 
 ![GitHub Repo stars](https://img.shields.io/github/stars/maotoumao/MusicFree)
 ![GitHub forks](https://img.shields.io/github/forks/maotoumao/MusicFree)
